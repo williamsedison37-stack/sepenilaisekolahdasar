@@ -33,7 +33,8 @@ export function isApiConfigured() {
 }
 
 export async function apiCall(apiUrl, action, payload = {}, token = '') {
-  if (!apiUrl || apiUrl.includes('GANTI_DENGAN_DEPLOYMENT_ID_KAMU')) {
+  const cleanUrl = String(apiUrl || '').trim();
+  if (!cleanUrl || cleanUrl.includes('GANTI_DENGAN_DEPLOYMENT_ID_KAMU')) {
     throw new Error('URL Web App GAS belum dikonfigurasi pada config.js.');
   }
 
@@ -41,17 +42,25 @@ export async function apiCall(apiUrl, action, payload = {}, token = '') {
   if (token) body.token = token;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), APP_CONFIG.REQUEST_TIMEOUT_MS || 30000);
+  const timeoutMs = Number(APP_CONFIG.REQUEST_TIMEOUT_MS) || 30000;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
   let res;
-  try { res = await fetch(apiUrl, {
-    signal: controller.signal,
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body)
-  }); } catch (err) {
-    if (err?.name === 'AbortError') throw new Error('Permintaan ke server melewati batas waktu. Periksa koneksi dan deployment GAS.');
+  try {
+    res = await fetch(cleanUrl, {
+      signal: controller.signal,
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body)
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Permintaan ke server melewati batas waktu. Periksa koneksi dan deployment GAS.');
+    }
     throw new Error('Tidak dapat menghubungi server GAS: ' + (err?.message || err));
-  } finally { clearTimeout(timeout); }
+  } finally {
+    clearTimeout(timeout);
+  }
 
   const text = await res.text();
   let json;
@@ -61,9 +70,9 @@ export async function apiCall(apiUrl, action, payload = {}, token = '') {
     throw new Error('Respons server bukan JSON valid. Cek izin akses Web App (Anyone).');
   }
 
-  if (!res.ok || !json.ok) {
-    if (json.code === 'UNAUTHORIZED') clearSession();
-    throw new Error(json.error || 'Permintaan API gagal.');
+  if (!res.ok || !json?.ok) {
+    if (json?.code === 'UNAUTHORIZED') clearSession();
+    throw new Error(json?.error || `Permintaan API gagal (HTTP ${res.status}).`);
   }
   return json;
 }
@@ -71,7 +80,7 @@ export async function apiCall(apiUrl, action, payload = {}, token = '') {
 export async function apiRequest(action, payload = {}, includeToken = true) {
   const apiUrl = getApiUrl();
   const session = getSavedSession();
-  const token = includeToken ? (session?.token || '') : '';
+  const token = includeToken ? String(session?.token || '').trim() : '';
   if (includeToken && !token) {
     throw new Error('Sesi belum ada atau sudah berakhir. Silakan login kembali.');
   }
@@ -79,7 +88,8 @@ export async function apiRequest(action, payload = {}, includeToken = true) {
 }
 
 export async function loginApi(username, password) {
-  const res = await apiRequest('login', { username, password }, false);
+  const cleanUser = String(username || '').trim();
+  const res = await apiRequest('login', { username: cleanUser, password }, false);
   const ttlSec = Number(res.expires_in || 28800);
   const session = {
     token: res.token,
@@ -133,7 +143,32 @@ export const generateProtaProsemApi = (payload) => apiRequest('generateProtaPros
 
 // Utilitas pemeriksaan koneksi API.
 export async function pingApi() {
-  const res = await fetch(getApiUrl(), { method: 'GET' });
-  if (!res.ok) throw new Error('Web App GAS tidak merespons dengan baik.');
-  return res.json();
+  const url = getApiUrl();
+  if (!url || url.includes('GANTI_DENGAN_DEPLOYMENT_ID_KAMU')) {
+    throw new Error('URL Web App GAS belum dikonfigurasi pada config.js.');
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Number(APP_CONFIG.REQUEST_TIMEOUT_MS) || 30000);
+  try {
+    const res = await fetch(url, { method: 'GET', signal: controller.signal });
+    const text = await res.text();
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch (_) {
+      throw new Error('Respons ping bukan JSON valid.');
+    }
+    if (!res.ok || json?.ok === false) {
+      throw new Error(json?.error || 'Web App GAS tidak merespons dengan baik.');
+    }
+    return json;
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Ping ke Web App GAS melewati batas waktu.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
