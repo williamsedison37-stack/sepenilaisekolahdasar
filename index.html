@@ -1,3 +1,5 @@
+index.html
+100%
 <!doctype html>
 <html lang="id">
 <head>
@@ -1290,15 +1292,31 @@
     $('btnPublishAtp').addEventListener('click', async () => {
       if (!isAdmin()) return toast('Akses ditolak: khusus Admin/Server.');
       try {
-        const sid = activeSekolahId() || $('skId').value.trim();
+        const sid = activeSekolahId() || $('skId').value.trim() || 'ALL';
+        const kelas = $('atpKelas').value;
+        const mapel = $('atpMapel').value.trim();
+        const sem = $('atpSem').value;
+
         const res = await publishAtpToBankApi({
           sekolah_id: sid,
-          jenjang_kelas: $('atpKelas').value,
-          mapel: $('atpMapel').value.trim(),
-          semester: $('atpSem').value
+          jenjang_kelas: kelas,
+          mapel: mapel,
+          semester: sem
         });
         await syncFromServer().catch(() => {});
-        toast(`${res.published ?? 0} TP dipublikasikan ke Bank Data Mapel.`);
+
+        const pub = Number(res.published ?? 0);
+        const menunggu = Number(res.awaiting_review ?? 0);
+        const seeded = Number(res.seeded_mapel_aktif ?? 0);
+
+        if (pub === 0) {
+          return toast(
+            menunggu > 0
+              ? `0 TP dipublikasikan. Ada ${menunggu} draft berstatus DRAFT — klik "Tandai REVIEWED" dulu.`
+              : `0 TP dipublikasikan. Cek Kelas (${kelas}), Mapel (${mapel || 'Semua'}), dan Semester (${sem}).`
+          );
+        }
+        toast(`${pub} TP dipublikasikan ke Bank Data Mapel (${seeded} Mapel Aktif di-seed).`);
       } catch (err) { toast('Gagal publikasi ATP: ' + (err?.message || err)); }
     });
 
@@ -1474,3 +1492,4 @@
   </script>
 </body>
 </html>
+Menampilkan index.html.
