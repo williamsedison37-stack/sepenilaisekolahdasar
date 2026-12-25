@@ -43,7 +43,8 @@ export const APP_CONFIG = Object.freeze({
   SESSION_STORAGE_KEY,
   DEFAULT_API_URL,
   REQUEST_TIMEOUT_MS: 30000,
-  APP_VERSION: '2.0.0-planning'
+  TIMEZONE: 'Asia/Jayapura',
+  APP_VERSION: '2.0.1-planning'
 });
 
 export function getApiUrl() {
@@ -82,7 +83,9 @@ export function evaluateLicense(override = {}) {
   const statusUpper = String(lic.status || '').toUpperCase();
   let expiredByDate = false;
   if (lic.expiresAt) {
-    const expMs = Date.parse(`${lic.expiresAt}T23:59:59`);
+    const rawExp = String(lic.expiresAt).trim();
+    const normalized = /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? `${rawExp}T23:59:59+09:00` : rawExp;
+    const expMs = Date.parse(normalized);
     if (!Number.isNaN(expMs) && Date.now() > expMs) {
       expiredByDate = true;
     }
